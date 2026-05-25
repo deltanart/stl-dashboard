@@ -62,6 +62,28 @@ func NewApplication() *adw.Application {
 		}, func(projectID int64) {
 			_ = dashView.Load(ctx)
 		})
+		projView.SetOnEditRequested(func(projectID int64) {
+			proj, err := database.Projects.GetByID(ctx, projectID)
+			if err != nil {
+				win.ShowToast("Failed to load project")
+				return
+			}
+			project.ShowEditDialog(&win.Win.Window, database, proj, func() {
+				if cfg.BaseDirectory != "" {
+					s := scanner.NewScanner(database, cfg.BaseDirectory)
+					go func() {
+						_ = s.ScanProject(ctx, projectID)
+						glib.IdleAdd(func() {
+							_ = projView.Load(ctx, projectID)
+							_ = dashView.Load(ctx)
+						})
+					}()
+				} else {
+					_ = projView.Load(ctx, projectID)
+					_ = dashView.Load(ctx)
+				}
+			})
+		})
 		win.Stack().AddNamed(projView.Widget, "project")
 
 		win.SetShowDashboard(func(artistID int64) {

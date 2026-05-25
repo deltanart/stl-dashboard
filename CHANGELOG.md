@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## v0.2.0
+
+### Added
+
+- **Projekt bearbeiten: Edit-Button in der Detailansicht** ([internal/ui/project/view.go](internal/ui/project/view.go))
+  Ein Stift-Icon-Button (`document-edit-symbolic`) im Projekt-Header öffnet den neuen Editor-Dialog. Der Button ist immer sichtbar, solange ein Projekt geladen ist.
+
+- **Projekt bearbeiten: Editor-Dialog** ([internal/ui/project/edit_dialog.go](internal/ui/project/edit_dialog.go))
+  Neuer modaler Dialog zum Bearbeiten eines Projekts. Enthält einen Datei-Picker für das Vorschaubild (mit Sofort-Vorschau) sowie pro Dateikategorie (STL plain, STL presupported, LYS plain, LYS presupported, Uncut) einen dynamischen Editor zum Hinzufügen und Entfernen von Ordnernamen-Mustern. Änderungen werden erst nach „Save" in die Datenbank geschrieben; „Cancel" verwirft alle Eingaben.
+
+- **Projekt bearbeiten: Rescan nach dem Speichern** ([internal/ui/app.go](internal/ui/app.go))
+  Nach dem Speichern des Dialogs wird `ScanProject` im Hintergrund ausgeführt, damit geänderte Ordnermuster sofort Wirkung zeigen. Anschließend werden Detailansicht und Dashboard-Grid automatisch neu geladen.
+
+- **Druckfortschritt: Datei-Typ-Chips pro Part** ([internal/ui/project/view.go](internal/ui/project/view.go))
+  Die Detailansicht lädt Parts nun über `GetByProjectWithFiles` statt `GetByProject`. Unterhalb jedes Part-Namens werden kleine Typ-Labels angezeigt (z. B. `STL`, `STL PS`, `LYS`, `Uncut`), die die tatsächlich vorhandenen Dateien widerspiegeln. Gleiche Typ-Varianten-Kombinationen werden dabei dedupliziert.
+
+- **Druckfortschritt: Visuelle Hervorhebung gedruckter Parts** ([internal/ui/project/view.go](internal/ui/project/view.go))
+  Gedruckte Part-Zeilen erhalten die CSS-Klasse `printed-part`, ungedruckte `unprinted-part`. Das ermöglicht Theme-seitige Unterscheidung und macht den Druckstatus auf einen Blick erkennbar. Die Klassen werden beim Checkbox-Toggle sofort aktualisiert, ohne die ganze Liste neu zu laden.
+
 ## v0.1.0
 
 ### Added

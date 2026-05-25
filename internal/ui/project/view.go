@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -11,15 +12,16 @@ import (
 )
 
 type View struct {
-	Widget          *gtk.Box
-	title           *gtk.Label
-	list            *gtk.ListBox
-	db              *db.Database
-	onBack          func()
-	projectID       int64
-	progressLabel   *gtk.Label
-	markAllBtn      *gtk.Button
+	Widget           *gtk.Box
+	title            *gtk.Label
+	list             *gtk.ListBox
+	db               *db.Database
+	onBack           func()
+	projectID        int64
+	progressLabel    *gtk.Label
+	markAllBtn       *gtk.Button
 	onProjectChanged func(int64)
+	onEditRequested  func(int64)
 }
 
 func NewView(database *db.Database, onBack func(), onProjectChanged func(int64)) *View {
@@ -63,6 +65,16 @@ func NewView(database *db.Database, onBack func(), onProjectChanged func(int64))
 	})
 	header.Append(v.markAllBtn)
 
+	editBtn := gtk.NewButtonFromIconName("document-edit-symbolic")
+	editBtn.AddCSSClass("flat")
+	editBtn.SetTooltipText("Edit project")
+	editBtn.ConnectClicked(func() {
+		if v.onEditRequested != nil {
+			v.onEditRequested(v.projectID)
+		}
+	})
+	header.Append(editBtn)
+
 	v.Widget.Append(header)
 
 	sep := gtk.NewSeparator(gtk.OrientationHorizontal)
@@ -85,6 +97,10 @@ func NewView(database *db.Database, onBack func(), onProjectChanged func(int64))
 	return v
 }
 
+func (v *View) SetOnEditRequested(fn func(int64)) {
+	v.onEditRequested = fn
+}
+
 func (v *View) Load(ctx context.Context, projectID int64) error {
 	v.projectID = projectID
 
@@ -94,7 +110,7 @@ func (v *View) Load(ctx context.Context, projectID int64) error {
 	}
 	v.title.SetText(p.Name)
 
-	parts, err := v.db.Parts.GetByProject(ctx, projectID)
+	parts, err := v.db.Parts.GetByProjectWithFiles(ctx, projectID)
 	if err != nil {
 		return err
 	}
@@ -174,6 +190,7 @@ func (v *View) buildPartRow(part repository.Part) *gtk.ListBoxRow {
 			}
 			glib.IdleAdd(func() {
 				v.refreshProgress(parts)
+				applyPrintedStyle(row, active)
 				if v.onProjectChanged != nil {
 					v.onProjectChanged(projID)
 				}
@@ -183,12 +200,74 @@ func (v *View) buildPartRow(part repository.Part) *gtk.ListBoxRow {
 
 	box.Append(check)
 
+	infoBox := gtk.NewBox(gtk.OrientationVertical, 2)
+	infoBox.SetHExpand(true)
+
 	label := gtk.NewLabel(part.Name)
 	label.SetHAlign(gtk.AlignStart)
-	label.SetHExpand(true)
 	label.AddCSSClass("body")
-	box.Append(label)
+	infoBox.Append(label)
 
+	if chips := buildFileChips(part.Files); chips != nil {
+		infoBox.Append(chips)
+	}
+
+	box.Append(infoBox)
 	row.SetChild(box)
+
+	applyPrintedStyle(row, part.IsPrinted)
+
 	return row
+}
+
+func applyPrintedStyle(row *gtk.ListBoxRow, printed bool) {
+	if printed {
+		row.AddCSSClass("printed-part")
+		row.RemoveCSSClass("unprinted-part")
+	} else {
+		row.AddCSSClass("unprinted-part")
+		row.RemoveCSSClass("printed-part")
+	}
+}
+
+// buildFileChips returns a horizontal box of small type labels, or nil if no
+// files are associated with the part.
+func buildFileChips(files []repository.FileEntry) *gtk.Box {
+	type chipKey struct{ fileType, variant string }
+	seen := make(map[chipKey]bool)
+	var labels []string
+
+	for _, f := range files {
+		k := chipKey{f.FileType, f.Variant}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		labels = append(labels, chipLabel(f.FileType, f.Variant))
+	}
+
+	if len(labels) == 0 {
+		return nil
+	}
+
+	box := gtk.NewBox(gtk.OrientationHorizontal, 4)
+	for _, l := range labels {
+		chip := gtk.NewLabel(l)
+		chip.AddCSSClass("caption")
+		chip.AddCSSClass("file-chip")
+		box.Append(chip)
+	}
+	return box
+}
+
+func chipLabel(fileType, variant string) string {
+	ft := strings.ToUpper(fileType)
+	switch variant {
+	case string(db.VariantPresupported):
+		return ft + " PS"
+	case string(db.VariantUncut):
+		return "Uncut"
+	default:
+		return ft
+	}
 }
