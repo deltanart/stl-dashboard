@@ -2,7 +2,40 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Settings: folder picker button** ([internal/ui/settings/dialog.go](internal/ui/settings/dialog.go))
+  Added a "Browse…" button next to the base directory entry that opens a native folder-chooser dialog (`gtk.FileChooserNative`). The selected path is written back into the entry on confirm.
+
+- **Dashboard cards: visual progress bar** ([internal/ui/dashboard/card.go](internal/ui/dashboard/card.go))
+  Replaced the plain text percentage label with a `gtk.ProgressBar` showing fill level, plus a small caption label beneath it ("N / M parts" or "Complete"). Cards with no parts hide both widgets.
+
+- **Rescan spinner** ([internal/ui/window.go](internal/ui/window.go), [internal/ui/app.go](internal/ui/app.go))
+  A `gtk.Spinner` packed at the left of the header bar now animates while a rescan is running, giving clear visual feedback. The spinner is shown/hidden via `Window.SetScanInProgress(bool)`.
+
+- **Ctrl+F keyboard shortcut** ([internal/ui/window.go](internal/ui/window.go))
+  Pressing Ctrl+F now toggles the search bar, registered as a `win.toggle-search` action via `app.SetAccelsForAction`.
+
+- **Project detail: progress header** ([internal/ui/project/view.go](internal/ui/project/view.go))
+  The project detail header now shows "X / Y parts printed" as a caption label, updated automatically after each checkbox toggle or mark-all action.
+
+- **Project detail: "Mark All Printed" button** ([internal/ui/project/view.go](internal/ui/project/view.go))
+  A flat "Mark All Printed" button in the project header marks every unprinted part in one click and reloads the view. The button becomes insensitive once all parts are already printed.
+
+- **Project detail: checkbox toggle refreshes dashboard** ([internal/ui/project/view.go](internal/ui/project/view.go), [internal/ui/app.go](internal/ui/app.go))
+  Toggling a part checkbox now calls an `onProjectChanged` callback that triggers `dashView.Load`, so the project card's progress bar in the dashboard reflects the change immediately.
+
+- **`.gitignore`** — excludes `bin/` build output, editor artefacts (`.idea/`, `.vscode/`, `*.swp`, `*.swo`), and OS files (`.DS_Store`, `Thumbs.db`).
+
+### Changed
+
+- **Scan errors now logged individually** ([internal/ui/app.go](internal/ui/app.go))
+  The rescan handler now calls `log.Printf("scan error: %v", e)` for each error before showing the toast, making the root cause visible in the terminal.
+
 ### Fixed
+
+- **Watcher callback used `GetByID` (no progress counts)** ([internal/ui/app.go](internal/ui/app.go))
+  The fsnotify watcher callback called `database.Projects.GetByID` which does not join on the `parts` table, so `dashView.UpdateProject` received a project with `TotalParts=0` and `PrintedParts=0`. Replaced with a full `dashView.Load(ctx)` call so the dashboard always shows correct progress after a live-watch event.
 
 - **Scanner: datetime format mismatch in `DeleteMissing`** ([internal/db/repository/file_entry.go](internal/db/repository/file_entry.go))
   SQLite's `datetime('now')` produces `"2026-05-25 08:30:00"` (space separator). Go was formatting the cutoff time with a `T` separator (`2006-01-02T15:04:05Z`), which is lexicographically larger than the space, causing every file entry to be deleted on every scan.
@@ -21,12 +54,3 @@
 
 - **Schema: no UNIQUE constraint on `parts(project_id, name)`** ([internal/db/schema.go](internal/db/schema.go))
   Added `CREATE UNIQUE INDEX IF NOT EXISTS idx_parts_project_name ON parts(project_id, name)` so the upsert logic is backed by a database-level guarantee.
-
-### Changed
-
-- **Scan errors now logged individually** ([internal/ui/app.go](internal/ui/app.go))
-  The rescan handler now calls `log.Printf("scan error: %v", e)` for each error before showing the toast, making the root cause visible in the terminal.
-
-### Added
-
-- **`.gitignore`** — excludes `bin/` build output, editor artefacts (`.idea/`, `.vscode/`, `*.swp`, `*.swo`), and OS files (`.DS_Store`, `Thumbs.db`).

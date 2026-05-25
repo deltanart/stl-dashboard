@@ -16,6 +16,7 @@ type Window struct {
 	searchBar    *gtk.SearchBar
 	searchEntry  *gtk.SearchEntry
 	searchToggle *gtk.ToggleButton
+	spinner      *gtk.Spinner
 	stack        *gtk.Stack
 	contentPage  *adw.NavigationPage
 
@@ -70,6 +71,10 @@ func NewWindow(app *adw.Application, state *AppState) *Window {
 
 	header := adw.NewHeaderBar()
 
+	w.spinner = gtk.NewSpinner()
+	w.spinner.SetVisible(false)
+	header.PackStart(w.spinner)
+
 	w.searchToggle = gtk.NewToggleButton()
 	w.searchToggle.SetIconName("system-search-symbolic")
 	w.searchToggle.ConnectToggled(func() {
@@ -103,6 +108,15 @@ func (w *Window) buildMenu() *gio.Menu {
 	return menu
 }
 
+func (w *Window) SetScanInProgress(active bool) {
+	w.spinner.SetVisible(active)
+	if active {
+		w.spinner.Start()
+	} else {
+		w.spinner.Stop()
+	}
+}
+
 func (w *Window) wireActions(app *adw.Application) {
 	rescanAct := gio.NewSimpleAction("rescan", nil)
 	rescanAct.ConnectActivate(func(_ *glib.Variant) {
@@ -119,6 +133,13 @@ func (w *Window) wireActions(app *adw.Application) {
 		}
 	})
 	w.Win.ActionMap.AddAction(settingsAct)
+
+	toggleSearchAct := gio.NewSimpleAction("toggle-search", nil)
+	toggleSearchAct.ConnectActivate(func(_ *glib.Variant) {
+		w.searchToggle.SetActive(!w.searchToggle.Active())
+	})
+	w.Win.ActionMap.AddAction(toggleSearchAct)
+	app.SetAccelsForAction("win.toggle-search", []string{"<Control>f"})
 }
 
 func (w *Window) ShowToast(message string) {

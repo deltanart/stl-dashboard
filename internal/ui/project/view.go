@@ -2,24 +2,31 @@ package project
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/user/stl-dashboard/internal/db"
 	"github.com/user/stl-dashboard/internal/db/repository"
 )
 
 type View struct {
-	Widget *gtk.Box
-	title  *gtk.Label
-	list   *gtk.ListBox
-	db     *db.Database
-	onBack func()
+	Widget          *gtk.Box
+	title           *gtk.Label
+	list            *gtk.ListBox
+	db              *db.Database
+	onBack          func()
+	projectID       int64
+	progressLabel   *gtk.Label
+	markAllBtn      *gtk.Button
+	onProjectChanged func(int64)
 }
 
-func NewView(database *db.Database, onBack func()) *View {
+func NewView(database *db.Database, onBack func(), onProjectChanged func(int64)) *View {
 	v := &View{
-		db:     database,
-		onBack: onBack,
+		db:               database,
+		onBack:           onBack,
+		onProjectChanged: onProjectChanged,
 	}
 
 	v.Widget = gtk.NewBox(gtk.OrientationVertical, 0)
@@ -41,8 +48,20 @@ func NewView(database *db.Database, onBack func()) *View {
 	v.title = gtk.NewLabel("")
 	v.title.AddCSSClass("title-2")
 	v.title.SetHAlign(gtk.AlignStart)
-	v.title.SetHExpand(true)
 	header.Append(v.title)
+
+	v.progressLabel = gtk.NewLabel("")
+	v.progressLabel.SetHAlign(gtk.AlignStart)
+	v.progressLabel.AddCSSClass("caption")
+	v.progressLabel.SetHExpand(true)
+	header.Append(v.progressLabel)
+
+	v.markAllBtn = gtk.NewButtonWithLabel("Mark All Printed")
+	v.markAllBtn.AddCSSClass("flat")
+	v.markAllBtn.ConnectClicked(func() {
+		v.markAllPrinted()
+	})
+	header.Append(v.markAllBtn)
 
 	v.Widget.Append(header)
 
@@ -67,6 +86,8 @@ func NewView(database *db.Database, onBack func()) *View {
 }
 
 func (v *View) Load(ctx context.Context, projectID int64) error {
+	v.projectID = projectID
+
 	p, err := v.db.Projects.GetByID(ctx, projectID)
 	if err != nil {
 		return err
@@ -86,7 +107,46 @@ func (v *View) Load(ctx context.Context, projectID int64) error {
 		v.list.Append(v.buildPartRow(part))
 	}
 
+	v.refreshProgress(parts)
+
 	return nil
+}
+
+func (v *View) refreshProgress(parts []repository.Part) {
+	printed := 0
+	for _, p := range parts {
+		if p.IsPrinted {
+			printed++
+		}
+	}
+	if len(parts) == 0 {
+		v.progressLabel.SetText("")
+	} else {
+		v.progressLabel.SetText(fmt.Sprintf("%d / %d parts printed", printed, len(parts)))
+	}
+	allDone := len(parts) > 0 && printed == len(parts)
+	v.markAllBtn.SetSensitive(!allDone)
+}
+
+func (v *View) markAllPrinted() {
+	projID := v.projectID
+	go func() {
+		parts, err := v.db.Parts.GetByProject(context.Background(), projID)
+		if err != nil {
+			return
+		}
+		for _, part := range parts {
+			if !part.IsPrinted {
+				_ = v.db.Parts.SetPrinted(context.Background(), part.ID, true)
+			}
+		}
+		glib.IdleAdd(func() {
+			_ = v.Load(context.Background(), projID)
+			if v.onProjectChanged != nil {
+				v.onProjectChanged(projID)
+			}
+		})
+	}()
 }
 
 func (v *View) buildPartRow(part repository.Part) *gtk.ListBoxRow {
@@ -105,8 +165,19 @@ func (v *View) buildPartRow(part repository.Part) *gtk.ListBoxRow {
 	partID := part.ID
 	check.ConnectToggled(func() {
 		active := check.Active()
+		projID := v.projectID
 		go func() {
 			_ = v.db.Parts.SetPrinted(context.Background(), partID, active)
+			parts, err := v.db.Parts.GetByProject(context.Background(), projID)
+			if err != nil {
+				return
+			}
+			glib.IdleAdd(func() {
+				v.refreshProgress(parts)
+				if v.onProjectChanged != nil {
+					v.onProjectChanged(projID)
+				}
+			})
 		}()
 	})
 

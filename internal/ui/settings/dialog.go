@@ -33,8 +33,24 @@ func ShowDialog(parent *gtk.Window, cfg *config.Config, database *db.Database, o
 	dirEntry.SetHExpand(true)
 	dirEntry.SetText(cfg.BaseDirectory)
 
+	browseBtn := gtk.NewButtonWithLabel("Browse…")
+	browseBtn.AddCSSClass("flat")
+	browseBtn.ConnectClicked(func() {
+		fc := gtk.NewFileChooserNative("Select Folder", parent, gtk.FileChooserActionSelectFolder, "Select", "Cancel")
+		fc.NativeDialog.ConnectResponse(func(responseId int) {
+			if gtk.ResponseType(responseId) == gtk.ResponseAccept {
+				file := fc.FileChooser.File()
+				if path := file.Path(); path != "" {
+					dirEntry.SetText(path)
+				}
+			}
+		})
+		fc.NativeDialog.Show()
+	})
+
 	dirRow.Append(dirLabel)
 	dirRow.Append(dirEntry)
+	dirRow.Append(browseBtn)
 
 	contentBox.Append(dirRow)
 

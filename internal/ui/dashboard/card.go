@@ -10,12 +10,13 @@ import (
 
 // Card is a project thumbnail card shown in the GridView.
 type Card struct {
-	Box      *gtk.Box
-	picture  *gtk.Picture
-	overlay  *gtk.Overlay
-	checkImg *gtk.Image
-	nameLabel *gtk.Label
-	progressBar *gtk.Label
+	Box             *gtk.Box
+	picture         *gtk.Picture
+	overlay         *gtk.Overlay
+	checkImg        *gtk.Image
+	nameLabel       *gtk.Label
+	progressBar     *gtk.ProgressBar
+	progressCaption *gtk.Label
 }
 
 func NewCard() *Card {
@@ -54,10 +55,14 @@ func NewCard() *Card {
 	c.nameLabel.AddCSSClass("heading")
 	infoBox.Append(c.nameLabel)
 
-	c.progressBar = gtk.NewLabel("")
-	c.progressBar.SetHAlign(gtk.AlignStart)
-	c.progressBar.AddCSSClass("caption")
+	c.progressBar = gtk.NewProgressBar()
+	c.progressBar.SetMarginStart(0)
+	c.progressBar.SetMarginEnd(0)
+	c.progressCaption = gtk.NewLabel("")
+	c.progressCaption.SetHAlign(gtk.AlignStart)
+	c.progressCaption.AddCSSClass("caption")
 	infoBox.Append(c.progressBar)
+	infoBox.Append(c.progressCaption)
 
 	c.Box.Append(infoBox)
 
@@ -68,15 +73,18 @@ func (c *Card) Bind(p repository.Project, svc *thumbs.Service) {
 	c.nameLabel.SetText(p.Name)
 
 	if p.TotalParts == 0 {
-		c.progressBar.SetText("No parts")
 		c.progressBar.SetVisible(false)
+		c.progressCaption.SetVisible(false)
 	} else if p.IsComplete() {
-		c.progressBar.SetText("Complete")
+		c.progressBar.SetFraction(1.0)
 		c.progressBar.SetVisible(true)
+		c.progressCaption.SetText("Complete")
+		c.progressCaption.SetVisible(true)
 	} else {
-		pct := int(p.PrintProgress() * 100)
-		c.progressBar.SetText(fmt.Sprintf("%d%%  ·  %d / %d parts", pct, p.PrintedParts, p.TotalParts))
+		c.progressBar.SetFraction(p.PrintProgress())
 		c.progressBar.SetVisible(true)
+		c.progressCaption.SetText(fmt.Sprintf("%d / %d parts", p.PrintedParts, p.TotalParts))
+		c.progressCaption.SetVisible(true)
 	}
 
 	c.checkImg.SetVisible(p.IsComplete())
@@ -98,7 +106,10 @@ func (c *Card) Bind(p repository.Project, svc *thumbs.Service) {
 
 func (c *Card) Unbind() {
 	c.nameLabel.SetText("")
-	c.progressBar.SetText("")
+	c.progressBar.SetFraction(0)
+	c.progressBar.SetVisible(false)
+	c.progressCaption.SetText("")
+	c.progressCaption.SetVisible(false)
 	c.picture.SetFilename("")
 	c.checkImg.SetVisible(false)
 }

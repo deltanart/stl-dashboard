@@ -59,6 +59,8 @@ func NewApplication() *adw.Application {
 
 		projView = project.NewView(database, func() {
 			win.Stack().SetVisibleChildName("dashboard")
+		}, func(projectID int64) {
+			_ = dashView.Load(ctx)
 		})
 		win.Stack().AddNamed(projView.Widget, "project")
 
@@ -90,9 +92,11 @@ func NewApplication() *adw.Application {
 				return
 			}
 			s := scanner.NewScanner(database, cfg.BaseDirectory)
+			win.SetScanInProgress(true)
 			go func() {
 				errs := s.Scan(ctx, nil)
 				glib.IdleAdd(func() {
+					win.SetScanInProgress(false)
 					reloadData(ctx, database, win, dashView)
 					if len(errs) > 0 {
 						for _, e := range errs {
@@ -119,10 +123,9 @@ func NewApplication() *adw.Application {
 			state.Scanner = s
 			w := scanner.NewWatcher(s, database, cfg.BaseDirectory)
 			if err := w.Start(ctx, func(projectID int64) {
-				p, err := database.Projects.GetByID(ctx, projectID)
-				if err == nil {
-					dashView.UpdateProject(*p)
-				}
+				glib.IdleAdd(func() {
+					_ = dashView.Load(ctx)
+				})
 			}); err != nil {
 				log.Printf("watcher start: %v", err)
 			}
