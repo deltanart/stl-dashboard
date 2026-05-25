@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.1.0
+
 ### Added
 
 - **Settings: folder picker button** ([internal/ui/settings/dialog.go](internal/ui/settings/dialog.go))
