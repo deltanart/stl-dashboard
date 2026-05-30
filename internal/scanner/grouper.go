@@ -10,7 +10,7 @@ import (
 
 type RawFile struct {
 	AbsolutePath string
-	FolderName   string
+	RelDir       string // folder path relative to the project root, "/"-separated
 	FileName     string
 }
 
@@ -49,7 +49,7 @@ func GroupFiles(files []RawFile, patterns repository.FolderPatterns) map[string]
 		if cls.FileType == db.FileTypeUnknown {
 			continue
 		}
-		variant, _ := ClassifyFolder(f.FolderName, patterns)
+		variant, _ := ClassifyFolder(f.RelDir, patterns)
 		key := NormalizeName(f.FileName)
 		if key == "" {
 			continue

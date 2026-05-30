@@ -97,6 +97,13 @@ func (s *Scanner) ScanProject(ctx context.Context, projectID int64) error {
 
 func (s *Scanner) scanProjectDir(ctx context.Context, project *repository.Project) error {
 	patterns := project.FolderPatterns
+	// Project-specific patterns take priority; otherwise fall back to the
+	// artist's default folder patterns (if any are configured).
+	if patterns.IsEmpty() {
+		if artist, err := s.database.Artists.GetByID(ctx, project.ArtistID); err == nil {
+			patterns = artist.FolderPatterns
+		}
+	}
 
 	thumb := findThumbnail(project.BasePath, patterns)
 	if thumb != "" && thumb != project.ThumbnailPath {
@@ -104,24 +111,30 @@ func (s *Scanner) scanProjectDir(ctx context.Context, project *repository.Projec
 	}
 
 	var rawFiles []RawFile
-	subdirs, _ := readSubdirs(project.BasePath)
-	for _, subdir := range subdirs {
-		folderName := filepath.Base(subdir)
-		entries, err := os.ReadDir(subdir)
+	base := filepath.Clean(project.BasePath)
+	_ = filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			continue
+			return nil
 		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
+		if d.IsDir() {
+			if path != base && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
 			}
-			rawFiles = append(rawFiles, RawFile{
-				AbsolutePath: filepath.Join(subdir, entry.Name()),
-				FolderName:   folderName,
-				FileName:     entry.Name(),
-			})
+			return nil
 		}
-	}
+		relDir := relDirOf(base, path)
+		if relDir == "" {
+			// Files directly in the project root are not parts (the project
+			// preview lives here); only files inside subfolders are scanned.
+			return nil
+		}
+		rawFiles = append(rawFiles, RawFile{
+			AbsolutePath: path,
+			RelDir:       relDir,
+			FileName:     d.Name(),
+		})
+		return nil
+	})
 
 	groups := GroupFiles(rawFiles, patterns)
 	sortOrder := 0
@@ -181,40 +194,50 @@ func readSubdirs(dir string) ([]string, error) {
 }
 
 func findThumbnail(projectDir string, patterns repository.FolderPatterns) string {
-	entries, err := os.ReadDir(projectDir)
-	if err != nil {
-		return ""
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		cls := ClassifyFile(e.Name())
-		if cls.FileType == db.FileTypeImage {
-			return filepath.Join(projectDir, e.Name())
+	base := filepath.Clean(projectDir)
+
+	// Prefer an image lying directly in the project folder (e.g. preview.jpg).
+	if entries, err := os.ReadDir(base); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if ClassifyFile(e.Name()).FileType == db.FileTypeImage {
+				return filepath.Join(base, e.Name())
+			}
 		}
 	}
 
-	for _, imgDir := range patterns.Images {
-		dir := filepath.Join(projectDir, imgDir)
-		if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			cls := ClassifyFile(d.Name())
-			if cls.FileType == db.FileTypeImage {
-				return &foundFile{path: path}
+	// Otherwise take the first image inside a folder matching the Images patterns.
+	var found string
+	_ = filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != base && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
 			}
 			return nil
-		}); err != nil {
-			if ff, ok := err.(*foundFile); ok {
-				return ff.path
-			}
 		}
-	}
-	return ""
+		if ClassifyFile(d.Name()).FileType != db.FileTypeImage {
+			return nil
+		}
+		if matchFolder(relDirOf(base, path), patterns.Images) {
+			found = path
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
-type foundFile struct{ path string }
-
-func (f *foundFile) Error() string { return f.path }
+// relDirOf returns the folder containing path, relative to base, as a
+// "/"-separated string. It is "" for files directly in base.
+func relDirOf(base, path string) string {
+	rel, err := filepath.Rel(base, filepath.Dir(path))
+	if err != nil || rel == "." {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}

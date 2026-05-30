@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 
@@ -37,6 +38,13 @@ func Open(dataDir string) (*Database, error) {
 		if _, err := sqlDB.Exec(stmt); err != nil {
 			sqlDB.Close()
 			return nil, fmt.Errorf("apply schema: %w", err)
+		}
+	}
+
+	for _, stmt := range migrations {
+		if _, err := sqlDB.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			sqlDB.Close()
+			return nil, fmt.Errorf("apply migration: %w", err)
 		}
 	}
 

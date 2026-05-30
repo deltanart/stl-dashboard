@@ -18,6 +18,14 @@ type FolderPatterns struct {
 	Videos          []string `json:"videos"`
 }
 
+// IsEmpty reports whether no folder patterns are configured at all. Used to
+// decide whether to fall back to an artist's default patterns.
+func (fp FolderPatterns) IsEmpty() bool {
+	return len(fp.STLPlain) == 0 && len(fp.STLPresupported) == 0 &&
+		len(fp.LYSPlain) == 0 && len(fp.LYSPresupported) == 0 &&
+		len(fp.Uncut) == 0 && len(fp.Images) == 0 && len(fp.Videos) == 0
+}
+
 type Project struct {
 	ID             int64
 	ArtistID       int64

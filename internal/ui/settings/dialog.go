@@ -1,16 +1,19 @@
 package settings
 
 import (
+	"context"
+
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/user/stl-dashboard/internal/config"
 	"github.com/user/stl-dashboard/internal/db"
+	"github.com/user/stl-dashboard/internal/db/repository"
 )
 
 func ShowDialog(parent *gtk.Window, cfg *config.Config, database *db.Database, onSave func(*config.Config)) {
 	dialog := adw.NewWindow()
 	dialog.SetTitle("Settings")
-	dialog.SetDefaultSize(480, 300)
+	dialog.SetDefaultSize(520, 640)
 	dialog.SetModal(true)
 	dialog.SetTransientFor(parent)
 
@@ -78,6 +81,69 @@ func ShowDialog(parent *gtk.Window, cfg *config.Config, database *db.Database, o
 	sep2 := gtk.NewSeparator(gtk.OrientationHorizontal)
 	contentBox.Append(sep2)
 
+	// ── Artist default folder patterns ──────────────────────────────────────
+	ctx := context.Background()
+	artists, _ := database.Artists.GetAll(ctx)
+	// Working copies edited in memory; persisted on Save. Project-specific
+	// patterns always take priority over these defaults at scan time.
+	artistPatterns := make(map[int64]repository.FolderPatterns, len(artists))
+	for _, a := range artists {
+		artistPatterns[a.ID] = a.FolderPatterns
+	}
+	collectCurrent := func() {} // stashes the visible editor into artistPatterns
+
+	if len(artists) > 0 {
+		patHeading := gtk.NewLabel("Artist Default Patterns")
+		patHeading.AddCSSClass("heading")
+		patHeading.SetHAlign(gtk.AlignStart)
+		patHeading.SetMarginTop(12)
+		patHeading.SetMarginStart(12)
+		patHeading.SetMarginEnd(12)
+		contentBox.Append(patHeading)
+
+		patHint := gtk.NewLabel("Applied to an artist's projects that don't define their own patterns.")
+		patHint.AddCSSClass("dim-label")
+		patHint.SetHAlign(gtk.AlignStart)
+		patHint.SetWrap(true)
+		patHint.SetMarginStart(12)
+		patHint.SetMarginEnd(12)
+		contentBox.Append(patHint)
+
+		names := make([]string, len(artists))
+		for i, a := range artists {
+			names[i] = a.Name
+		}
+		artistDropdown := gtk.NewDropDownFromStrings(names)
+		artistDropdown.SetHAlign(gtk.AlignStart)
+		artistDropdown.SetMarginTop(8)
+		artistDropdown.SetMarginBottom(8)
+		artistDropdown.SetMarginStart(12)
+		artistDropdown.SetMarginEnd(12)
+		contentBox.Append(artistDropdown)
+
+		editor := newPatternEditor()
+		editor.Widget.SetMarginStart(12)
+		editor.Widget.SetMarginEnd(12)
+		editor.Widget.SetMarginBottom(12)
+		contentBox.Append(editor.Widget)
+
+		currentArtist := artists[0].ID
+		editor.Load(artistPatterns[currentArtist])
+
+		artistDropdown.Connect("notify::selected", func() {
+			artistPatterns[currentArtist] = editor.Collect()
+			idx := int(artistDropdown.Selected())
+			if idx < 0 || idx >= len(artists) {
+				return
+			}
+			currentArtist = artists[idx].ID
+			editor.Load(artistPatterns[currentArtist])
+		})
+
+		collectCurrent = func() { artistPatterns[currentArtist] = editor.Collect() }
+	}
+
+	// ── Buttons ─────────────────────────────────────────────────────────────
 	buttonRow := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	buttonRow.SetHAlign(gtk.AlignEnd)
 	buttonRow.SetMarginTop(12)
@@ -97,6 +163,12 @@ func ShowDialog(parent *gtk.Window, cfg *config.Config, database *db.Database, o
 		newCfg.BaseDirectory = dirEntry.Text()
 		newCfg.ScanOnStartup = scanSwitch.Active()
 		config.Save(&newCfg, database)
+
+		collectCurrent()
+		for id, fp := range artistPatterns {
+			_ = database.Artists.UpdateFolderPatterns(ctx, id, fp)
+		}
+
 		onSave(&newCfg)
 		dialog.Destroy()
 	})
@@ -104,11 +176,14 @@ func ShowDialog(parent *gtk.Window, cfg *config.Config, database *db.Database, o
 	buttonRow.Append(cancelBtn)
 	buttonRow.Append(saveBtn)
 
-	contentBox.Append(buttonRow)
+	scrolled := gtk.NewScrolledWindow()
+	scrolled.SetVExpand(true)
+	scrolled.SetChild(contentBox)
 
 	toolbarView := adw.NewToolbarView()
 	toolbarView.AddTopBar(headerBar)
-	toolbarView.SetContent(contentBox)
+	toolbarView.SetContent(scrolled)
+	toolbarView.AddBottomBar(buttonRow)
 
 	dialog.SetContent(toolbarView)
 	dialog.Present()

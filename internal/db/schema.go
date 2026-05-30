@@ -2,9 +2,10 @@ package db
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS artists (
-		id        INTEGER PRIMARY KEY AUTOINCREMENT,
-		name      TEXT NOT NULL UNIQUE,
-		base_path TEXT NOT NULL
+		id              INTEGER PRIMARY KEY AUTOINCREMENT,
+		name            TEXT NOT NULL UNIQUE,
+		base_path       TEXT NOT NULL,
+		folder_patterns TEXT NOT NULL DEFAULT '{}'
 	)`,
 	`CREATE TABLE IF NOT EXISTS projects (
 		id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,4 +58,12 @@ var schema = []string{
 		SELECT MIN(id) FROM parts GROUP BY project_id, name
 	)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_parts_project_name ON parts(project_id, name)`,
+}
+
+// migrations are run after schema on every Open. They may legitimately fail on
+// databases where the change already exists (e.g. ADD COLUMN on an existing
+// column); Open ignores "duplicate column" errors for these statements.
+var migrations = []string{
+	// Artist-level default folder patterns (fallback for projects without their own).
+	`ALTER TABLE artists ADD COLUMN folder_patterns TEXT NOT NULL DEFAULT '{}'`,
 }
